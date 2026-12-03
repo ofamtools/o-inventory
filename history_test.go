@@ -2,97 +2,97 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
-
-	"ofam.dev/ochazuke"
-	ocli "ofam.dev/ochazuke/cli"
 )
 
-// Every verb o-inventory defines declares its history kind
-// (Operation.HistoryKind) rather than leaving it to the default, and the
-// catalog's history is that kind. The framework's own verbs (the catalog's
-// builtin) are left to ochazuke, so a library release that adds some does not
-// change the count. A new verb without a kind fails here.
+// Every verb o-inventory defines declares its history kind (change or
+// fetch: what a host records when it runs it), and the catalog carries it
+// on the command (Meta history, and as its tag). A new verb without a kind
+// fails here.
 func TestEveryVerbDeclaresItsHistory(t *testing.T) {
 	f := newFixture(t)
-	var doc ocli.CatalogDoc
+	var doc struct {
+		Commands []struct {
+			ID   string         `json:"id"`
+			Tags []string       `json:"tags"`
+			Meta map[string]any `json:"meta"`
+		} `json:"commands"`
+	}
 	if err := json.Unmarshal([]byte(f.mustRun("catalog")), &doc); err != nil {
 		t.Fatal(err)
 	}
-	ops := &f.tool0().shell().Runtime.Operations
-	n := 0
-	for _, noun := range doc.Nouns {
-		for _, v := range noun.Verbs {
-			key := noun.Name + "." + v.Name
-			if v.Builtin {
-				continue
-			}
-			n++
-			if v.History == "" || ops.At(ochazuke.Key(key)).HistoryKind == "" || v.History != ops.At(ochazuke.Key(key)).HistoryKind {
-				t.Errorf("catalog verb %s: history %q, declared %q", key, v.History, ops.At(ochazuke.Key(key)).HistoryKind)
-			}
+	got := map[string]string{}
+	for _, c := range doc.Commands {
+		h, _ := c.Meta["history"].(string)
+		if (h != historyChange && h != historyFetch) || !slices.Contains(c.Tags, h) {
+			t.Errorf("catalog command %s: history %q, tags %v", c.ID, h, c.Tags)
 		}
+		got[c.ID] = h
 	}
-	// list and show of each row noun, and its generated verbs (get, set,
-	// create, delete, archive, edit, history, yank: the nouns are read-only
-	// thing nouns); the main noun's lists, overview and one verb per command in
-	// cmdVerbs; the daily job's verbs (its props, such as status, are not
-	// verbs) and its eleven generated verbs (the standard ones, list and
-	// watch: it is a singleton thing).
-	dailyOwn := 0
-	for _, v := range dailyVerbs {
-		if !v.Prop {
-			dailyOwn++
-		}
+	// The row verbs of each row noun; the main noun's lists, overview and
+	// one verb per command in cmdVerbs; the daily job's verbs.
+	if want := len(rowVerbs())*len(rowNouns) + 2 + len(cmdVerbs) + len(dailyVerbs); len(doc.Commands) != want {
+		t.Fatalf("the catalog has %d o-inventory commands, want %d", len(doc.Commands), want)
 	}
-	if want := (2+8)*len(rowNouns) + 2 + len(cmdVerbs) + dailyOwn + 11; n != want {
-		t.Fatalf("the catalog has %d o-inventory verbs, want %d", n, want)
-	}
-
 	for key, want := range map[string]string{
-		"tool.list": ochazuke.HistoryFetch, "job.show": ochazuke.HistoryFetch,
-		"inventory.lists": ochazuke.HistoryFetch, "inventory.overview": ochazuke.HistoryFetch,
-		"daily.plist":   ochazuke.HistoryChange,
-		"daily.install": ochazuke.HistoryChange, "daily.uninstall": ochazuke.HistoryChange, "daily.run": ochazuke.HistoryChange,
+		"inventory.tool.list": historyFetch, "inventory.job.show": historyFetch,
+		"inventory.lists": historyFetch, "inventory.overview": historyFetch,
+		"inventory.record": historyChange, "inventory.merge": historyChange,
+		"inventory.daily.plist": historyChange, "inventory.daily.install": historyChange,
+		"inventory.daily.uninstall": historyChange, "inventory.daily.run": historyChange,
 	} {
-		if got := ops.At(ochazuke.Key(key)).HistoryKind; got != want {
-			t.Errorf("%s: %q, want %q", key, got, want)
+		if got[key] != want {
+			t.Errorf("%s: %q, want %q", key, got[key], want)
 		}
 	}
 }
 
 // TestRowNounsAreOInventorysOwn: page and binding are o-inventory's row
-// kinds (DefineOwn), not the framework's app.page and app.binding
-// (ochazuke v0.16.0), which keep their own verbs under app.
+// kinds. binding is also the library shell's word for key rows (binding
+// list, binding check), so its rows join that group: binding rows lists
+// them, binding show finds one, and binding list stays the key rows.
 func TestRowNounsAreOInventorysOwn(t *testing.T) {
-	r := newFixture(t).tool0().shell().Runtime
-	for _, noun := range []string{"page", "binding"} {
-		if got := r.CanonicalNoun(noun); got != noun {
-			t.Errorf("%s resolves to %s", noun, got)
-		}
-		if op, ok := r.Operation(noun + ".list"); !ok || op.Builtin {
-			t.Errorf("%s.list is not o-inventory's: %+v", noun, op)
-		}
-		if op, ok := r.Operations.Find(ochazuke.Key("app." + noun + ".list")); ok {
-			t.Errorf("app.%s.list exists: %+v", noun, op)
+	f := tableFixture(t)
+	for _, words := range [][]string{{"page", "list"}, {"binding", "rows"}} {
+		var rows []ListRow
+		if err := json.Unmarshal([]byte(f.mustRun(words...)), &rows); err != nil || len(rows) == 0 || rows[0].Data.Kind() != words[0] {
+			t.Errorf("%v: %v %+v", words, err, rows)
 		}
 	}
-	if _, ok := r.Operation("app.page.next"); !ok {
-		t.Error("the framework's app.page.next is gone")
+	if out := f.mustRun("binding", "list"); !strings.Contains(out, "noun.next") {
+		t.Errorf("binding list is not the key rows:\n%s", out)
 	}
 }
 
 // TestCommandNounMatchesEitherSpelling: o's command rows are command in a
-// plain oden catalog and app.command in an ochazuke v0.16.0 one.
+// plain oden catalog and ochazuke.command in an ochazuke v0.16+ one.
 func TestCommandNounMatchesEitherSpelling(t *testing.T) {
-	plain := &ocli.CatalogDoc{Nouns: []ocli.CatalogNoun{{Name: "command"}}}
-	namespaced := &ocli.CatalogDoc{Nouns: []ocli.CatalogNoun{{Name: ocli.CommandNoun}}, Aliases: map[string]string{"command": ocli.CommandNoun}}
-	for _, doc := range []*ocli.CatalogDoc{plain, namespaced} {
-		if !hasNoun(doc, "command") || !isCommandNoun(doc, "command") || !isCommandNoun(doc, ocli.CommandNoun) {
+	plain := &CatalogDoc{Nouns: []CatalogNoun{{Name: "command"}}}
+	namespaced := &CatalogDoc{Nouns: []CatalogNoun{{Name: v0CommandNoun}}, Aliases: map[string]string{"command": v0CommandNoun}}
+	for _, doc := range []*CatalogDoc{plain, namespaced} {
+		if !hasNoun(doc, "command") || !isCommandNoun(doc, "command") || !isCommandNoun(doc, v0CommandNoun) {
 			t.Errorf("%+v: command not matched", doc)
 		}
 		if isCommandNoun(doc, "tool") {
 			t.Errorf("%+v: tool matched", doc)
+		}
+	}
+}
+
+// TestCatalogUsesTheInventoryNamespace: every schema kind and command id is
+// under the inventory namespace a host mounts the catalog under.
+func TestCatalogUsesTheInventoryNamespace(t *testing.T) {
+	m := manifest()
+	for _, s := range m.Schemas {
+		if !strings.HasPrefix(s.Kind, Namespace+".") {
+			t.Errorf("schema kind %s", s.Kind)
+		}
+	}
+	for _, c := range m.Commands {
+		if !strings.HasPrefix(c.ID, Namespace+".") {
+			t.Errorf("command id %s", c.ID)
 		}
 	}
 }

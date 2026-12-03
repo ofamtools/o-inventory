@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"ofam.dev/ochazuke"
 )
 
 func TestNounHelpDoesNotExecute(t *testing.T) {
@@ -54,38 +52,40 @@ func TestNounHelpDoesNotExecute(t *testing.T) {
 	}
 }
 
+// catalog is the extension manifest: one schema per row noun, whose list
+// command names it; binding check passes over the embedded rows.
 func TestCatalogAnswersAndBindingsValidate(t *testing.T) {
 	f := newFixture(t)
-	out := f.mustRun("catalog")
 	var doc struct {
-		Name  string `json:"name"`
-		State string `json:"state"`
-		Nouns []struct {
-			Name  string `json:"name"`
-			Verbs []struct {
-				Name string `json:"name"`
-				Rows string `json:"rows"`
-			} `json:"verbs"`
-		} `json:"nouns"`
+		Name    string `json:"name"`
+		Schemas []struct {
+			Kind string `json:"kind"`
+		} `json:"schemas"`
+		Commands []struct {
+			ID    string   `json:"id"`
+			Kinds []string `json:"kinds"`
+		} `json:"commands"`
 	}
-	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Name != "o-inventory" || doc.State != "inventory.lists" {
-		t.Fatalf("catalog %v: %s", err, out)
+	if err := json.Unmarshal([]byte(f.mustRun("catalog")), &doc); err != nil || doc.Name != "o-inventory" {
+		t.Fatalf("catalog %v: %+v", err, doc)
 	}
-	rows := map[string]string{}
-	for _, n := range doc.Nouns {
-		for _, v := range n.Verbs {
-			if v.Name == "list" {
-				rows[n.Name] = v.Rows
-			}
+	kinds := map[string]bool{}
+	for _, s := range doc.Schemas {
+		kinds[s.Kind] = true
+	}
+	lists := map[string]string{}
+	for _, c := range doc.Commands {
+		if strings.HasSuffix(c.ID, ".list") && len(c.Kinds) == 1 {
+			lists[c.ID] = c.Kinds[0]
 		}
 	}
 	for _, noun := range rowNouns {
-		if rows[noun] != noun {
-			t.Errorf("%s list declares rows %q", noun, rows[noun])
+		if !kinds["inventory."+noun] || lists["inventory."+noun+".list"] != "inventory."+noun {
+			t.Errorf("%s: schema %v, list names %q", noun, kinds["inventory."+noun], lists["inventory."+noun+".list"])
 		}
 	}
-	if _, err := f.tool0().shell().Runtime.ValidateBindings(); err != nil {
-		t.Fatal(err)
+	if out, err := f.run("binding", "check"); err != nil || strings.Contains(out, "error") {
+		t.Fatalf("binding check: %v\n%s%s", err, out, f.err.String())
 	}
 }
 
@@ -170,9 +170,18 @@ func TestCommandVerbsAnswerLikeTheirCommands(t *testing.T) {
 			t.Errorf("inventory %s %q (%v), command %s %q (%v)", c.verb, got, gerr, c.command, want, werr)
 		}
 	}
+	ids := map[string]bool{}
+	for _, c := range manifest().Commands {
+		ids[c.ID] = true
+	}
 	for _, v := range cmdVerbs {
-		if _, ok := f.tool0().shell().Runtime.Operations.Find(ochazuke.Key("inventory." + v.Verb)); !ok {
-			t.Errorf("no verb inventory.%s", v.Verb)
+		if !ids["inventory."+v.Verb] {
+			t.Errorf("no verb inventory.%s in the catalog", v.Verb)
+		}
+		// Each verb is a word of its own too, unless the library's shell
+		// has the word (inspect: its actions, bindings and modes).
+		if f.tool0().app(nil).Catalog().Lookup(v.Verb) == nil {
+			t.Errorf("no word %s", v.Verb)
 		}
 	}
 }

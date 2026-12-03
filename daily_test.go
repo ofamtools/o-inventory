@@ -188,11 +188,8 @@ func TestDailyVerbsAreInTheCatalog(t *testing.T) {
 	f := newFixture(t)
 	out := f.mustRun("catalog")
 	for _, v := range dailyVerbs {
-		if !strings.Contains(out, `"name": "`+v.Name+`"`) {
+		if !strings.Contains(out, `"id": "inventory.daily.`+v.Name+`"`) {
 			t.Fatalf("catalog lacks daily %s", v.Name)
 		}
-	}
-	if !strings.Contains(out, `"name": "daily"`) {
-		t.Fatal("catalog lacks the daily noun")
 	}
 }

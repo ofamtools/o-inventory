@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"ofam.dev/ochazuke"
-	ocli "ofam.dev/ochazuke/cli"
 	"ofam.dev/oden"
 )
 
@@ -42,11 +40,11 @@ type rosterEntry struct {
 
 // roster is o's state answer (o command state) by command name; nil when
 // o answers none.
-func (t *Tool) roster(ctx context.Context, bin string, doc *ocli.CatalogDoc, warn func(string, ...any)) map[string]rosterEntry {
+func (t *Tool) roster(ctx context.Context, bin string, doc *CatalogDoc, warn func(string, ...any)) map[string]rosterEntry {
 	if doc == nil || doc.State == "" {
 		return nil
 	}
-	noun, verb := ochazuke.SplitKey(doc.State)
+	noun, verb := splitKey(doc.State)
 	out, err := t.run(ctx, bin, noun, verb)
 	if err != nil {
 		warn("%s state: %v", Root, err)
@@ -72,7 +70,7 @@ func (t *Tool) roster(ctx context.Context, bin string, doc *ocli.CatalogDoc, war
 // markRoots marks each tool that is a root of its own root: true: its
 // catalog has oden's command noun (o, any plain oden app), or repos.json
 // names it in a repo's roots (an ochazuke-backed oden app such as mtm).
-func markRoots(repos []Repo, docs map[string]*ocli.CatalogDoc, tools map[string]Row) {
+func markRoots(repos []Repo, docs map[string]*CatalogDoc, tools map[string]Row) {
 	named := map[string]bool{}
 	for _, r := range repos {
 		for _, name := range r.Roots {
@@ -89,13 +87,13 @@ func markRoots(repos []Repo, docs map[string]*ocli.CatalogDoc, tools map[string]
 // hasNoun reports whether doc has noun, an alias resolved
 // (CatalogDoc.CanonicalNoun): oden's command is app.command in an
 // ochazuke v0.16.0 catalog (cli.CommandNoun), command in a plain oden one.
-func hasNoun(doc *ocli.CatalogDoc, noun string) bool {
+func hasNoun(doc *CatalogDoc, noun string) bool {
 	if doc == nil {
 		return false
 	}
 	names := []string{doc.CanonicalNoun(noun)}
 	if noun == oden.CommandNoun {
-		names = append(names, ocli.CommandNoun)
+		names = append(names, v0CommandNoun)
 	}
 	for _, n := range doc.Nouns {
 		if slices.Contains(names, n.Name) {
@@ -108,9 +106,9 @@ func hasNoun(doc *ocli.CatalogDoc, noun string) bool {
 // isCommandNoun reports whether a state line's noun is oden's command
 // noun: command (a plain oden app, or the alias) or app.command (an
 // ochazuke v0.16.0 one, cli.CommandNoun).
-func isCommandNoun(doc *ocli.CatalogDoc, noun string) bool {
+func isCommandNoun(doc *CatalogDoc, noun string) bool {
 	c := doc.CanonicalNoun(noun)
-	return c == doc.CanonicalNoun(oden.CommandNoun) || c == ocli.CommandNoun
+	return c == doc.CanonicalNoun(oden.CommandNoun) || c == v0CommandNoun
 }
 
 // markReachable marks each tool o does not run (no o command whose
