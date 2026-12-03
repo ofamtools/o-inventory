@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	ocli "ofam.dev/ochazuke/cli"
 	"os"
 	"path/filepath"
 	"sort"
@@ -196,7 +195,7 @@ func (t *Tool) Check(ctx context.Context, jsonl bool) error {
 // catalogDrift is how a registered catalog differs from the one its bin
 // answers now, "" when they agree; the version and name are not compared
 // (a rebuild with the same nouns, verbs, bindings and pages is current).
-func catalogDrift(registered, now *ocli.CatalogDoc) string {
+func catalogDrift(registered, now *CatalogDoc) string {
 	if registered == nil || now == nil {
 		return ""
 	}

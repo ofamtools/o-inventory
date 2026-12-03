@@ -15,8 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"ofam.dev/ochazuke"
 )
 
 // The daily job: a launchd agent in the gui/UID domain that runs a
@@ -47,11 +45,21 @@ var dailyVerbs = []struct {
 	Name, Summary, History string
 	Prop                   bool
 }{
-	{"plist", "the launchd plist (" + DailyLabel + ", 09:00 local unless --hour/--minute) on stdout, or written to --out PATH", ochazuke.HistoryChange, false},
-	{"install", "write the wrapper, the log and inventory dirs and ~/Library/LaunchAgents/" + DailyLabel + ".plist, plutil -lint it, launchctl bootstrap it in gui/UID (bootout first when loaded) and print it; idempotent", ochazuke.HistoryChange, false},
-	{"uninstall", "launchctl bootout the job, remove the plist and the wrapper; the logs stay", ochazuke.HistoryChange, false},
-	{"status", "whether the plist exists and launchd has it loaded, the last run (the log) and the next scheduled run", ochazuke.HistoryFetch, true},
-	{"run", "run the wrapper now in the foreground: what the job does (snapshot --commit, changelog --write-repos --commit)", ochazuke.HistoryChange, false},
+	{"plist", "the launchd plist (" + DailyLabel + ", 09:00 local unless --hour/--minute) on stdout, or written to --out PATH", historyChange, false},
+	{"install", "write the wrapper, the log and inventory dirs and ~/Library/LaunchAgents/" + DailyLabel + ".plist, plutil -lint it, launchctl bootstrap it in gui/UID (bootout first when loaded) and print it; idempotent", historyChange, false},
+	{"uninstall", "launchctl bootout the job, remove the plist and the wrapper; the logs stay", historyChange, false},
+	{"status", "whether the plist exists and launchd has it loaded, the last run (the log) and the next scheduled run", historyFetch, true},
+	{"run", "run the wrapper now in the foreground: what the job does (snapshot --commit, changelog --write-repos --commit)", historyChange, false},
+}
+
+// dailyThing is the daily job as a noun's one thing: {id, kind, status},
+// status the lines daily status prints.
+func (t *Tool) dailyThing() (Row, error) {
+	var buf bytes.Buffer
+	if err := t.Daily(context.Background(), "status", DailyOptions{Hour: 9}, &buf); err != nil {
+		return nil, err
+	}
+	return Row{"id": dailyNoun, "kind": dailyNoun, "status": lineStrings(textLines(buf.String()))}, nil
 }
 
 // DailyOptions are the daily verbs' flags.
@@ -174,7 +182,7 @@ func (t *Tool) DailyCommand(ctx context.Context, args []string) error {
 		return usage
 	}
 	if raw, ok := f.values["json"]; ok && raw != "" {
-		a, err := ochazuke.ParseArguments(raw)
+		a, err := parseArguments(raw)
 		if err != nil {
 			return err
 		}

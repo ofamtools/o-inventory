@@ -6,8 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"ofam.dev/ochazuke"
 )
 
 // tableFixture is a world with a row of every list noun: two snapshots,
@@ -24,22 +22,22 @@ func tableFixture(t *testing.T) *fixture {
 	return f
 }
 
-// Every list noun declares columns in the catalog, the ones table.go
-// gives it, in order.
+// Every list noun's schema in the catalog has its columns as fields, the
+// ones table.go gives it, in order, after id and label.
 func TestCatalogDeclaresEveryListNounsColumns(t *testing.T) {
 	f := newFixture(t)
 	var doc struct {
-		Nouns []struct {
-			Name    string            `json:"name"`
-			Columns []ochazuke.Column `json:"columns"`
-		} `json:"nouns"`
+		Schemas []struct {
+			Kind           string   `json:"kind"`
+			DefaultColumns []string `json:"defaultColumns"`
+		} `json:"schemas"`
 	}
 	if err := json.Unmarshal([]byte(f.mustRun("catalog")), &doc); err != nil {
 		t.Fatal(err)
 	}
-	declared := map[string][]ochazuke.Column{}
-	for _, n := range doc.Nouns {
-		declared[n.Name] = n.Columns
+	declared := map[string][]string{}
+	for _, s := range doc.Schemas {
+		declared[s.Kind] = s.DefaultColumns
 	}
 	for _, noun := range rowNouns {
 		tb, ok := tables[noun]
@@ -47,13 +45,17 @@ func TestCatalogDeclaresEveryListNounsColumns(t *testing.T) {
 			t.Errorf("%s has no table", noun)
 			continue
 		}
-		if !slices.Equal(declared[noun], tb.columns) {
-			t.Errorf("%s columns %v, want %v", noun, declared[noun], tb.columns)
+		var want []string
+		for _, c := range tb.columns {
+			want = append(want, fieldName(c))
+		}
+		if !slices.Equal(declared["inventory."+noun], want) {
+			t.Errorf("%s columns %v, want %v", noun, declared["inventory."+noun], want)
 		}
 	}
 	for _, noun := range []string{"inventory", "daily"} {
-		if declared[noun] != nil {
-			t.Errorf("%s declares columns %v", noun, declared[noun])
+		if declared["inventory."+noun] != nil {
+			t.Errorf("%s declares columns %v", noun, declared["inventory."+noun])
 		}
 	}
 }
@@ -65,7 +67,8 @@ func TestEveryRowCarriesItsCells(t *testing.T) {
 	first := map[string][]string{}
 	for _, noun := range rowNouns {
 		var rows []ListRow
-		if err := json.Unmarshal([]byte(f.mustRun(noun, "list")), &rows); err != nil {
+		// rows is every noun's list (binding list is the library's key rows).
+		if err := json.Unmarshal([]byte(f.mustRun(noun, "rows")), &rows); err != nil {
 			t.Fatal(noun, err)
 		}
 		if len(rows) == 0 {

@@ -14,9 +14,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"ofam.dev/ochazuke"
-	ocli "ofam.dev/ochazuke/cli"
 )
 
 // CatalogTimeout bounds each BIN catalog (and o-proj list, o-story state).
@@ -110,11 +107,11 @@ func buildFacts(bin string) (repo, module, commit string) {
 
 // Entry is one nabe registry file (nabe registry.go).
 type Entry struct {
-	Bin          string           `json:"bin"`
-	RegisteredAt string           `json:"registeredAt"`
-	Order        *int             `json:"order,omitempty"`
-	RefreshEvery string           `json:"refreshEvery,omitempty"`
-	Catalog      *ocli.CatalogDoc `json:"catalog"`
+	Bin          string      `json:"bin"`
+	RegisteredAt string      `json:"registeredAt"`
+	Order        *int        `json:"order,omitempty"`
+	RefreshEvery string      `json:"refreshEvery,omitempty"`
+	Catalog      *CatalogDoc `json:"catalog"`
 }
 
 // registry is nabe's registry by extension name: every NAME.json, skipping
@@ -227,7 +224,7 @@ func (t *Tool) hubLinks() map[string]string {
 type Collection struct {
 	Rows     []Row
 	Warnings []string
-	Catalogs map[string]*ocli.CatalogDoc // by tool name, for check
+	Catalogs map[string]*CatalogDoc // by tool name, for check
 }
 
 // Collect reads every source into rows (not yet sorted): tools on PATH and
@@ -236,7 +233,7 @@ type Collection struct {
 // o-story's stories and mode edges when it answers a catalog with a state,
 // and mtm's store tables when its catalog has store tables.
 func (t *Tool) Collect(ctx context.Context) Collection {
-	c := Collection{Catalogs: map[string]*ocli.CatalogDoc{}}
+	c := Collection{Catalogs: map[string]*CatalogDoc{}}
 	warn := func(format string, args ...any) { c.Warnings = append(c.Warnings, fmt.Sprintf(format, args...)) }
 	ids := map[string]bool{}
 	add := func(r Row) bool {
@@ -265,7 +262,7 @@ func (t *Tool) Collect(ctx context.Context) Collection {
 
 	tools := t.pathTools()
 	byResolved := map[string]string{}
-	docs := map[string]*ocli.CatalogDoc{}
+	docs := map[string]*CatalogDoc{}
 	bins := map[string]string{}
 	toolRows := map[string]Row{}
 	var toolList []Row
@@ -289,7 +286,7 @@ func (t *Tool) Collect(ctx context.Context) Collection {
 		}
 		byResolved[pt.Resolved] = pt.Name
 		out, err := t.run(ctx, pt.Path, "catalog")
-		var doc ocli.CatalogDoc
+		var doc CatalogDoc
 		if err == nil {
 			err = json.Unmarshal(out, &doc)
 		}
@@ -372,7 +369,7 @@ func (t *Tool) Collect(ctx context.Context) Collection {
 	}
 
 	if doc := docs["o-story"]; doc != nil && doc.State != "" {
-		noun, verb := ochazuke.SplitKey(doc.State)
+		noun, verb := splitKey(doc.State)
 		out, err := t.run(ctx, bins["o-story"], noun, verb)
 		if err != nil {
 			warn("o-story state: %v", err)
@@ -397,7 +394,7 @@ func (t *Tool) Collect(ctx context.Context) Collection {
 }
 
 // hasVerb reports whether doc has noun's verb.
-func hasVerb(doc *ocli.CatalogDoc, noun, verb string) bool {
+func hasVerb(doc *CatalogDoc, noun, verb string) bool {
 	for _, n := range doc.Nouns {
 		if n.Name != noun {
 			continue
@@ -416,13 +413,13 @@ func hasVerb(doc *ocli.CatalogDoc, noun, verb string) bool {
 // key, version, appendOnly}. The row count is not recorded: it changes
 // with every write, and no snapshot should.
 func tableRows(tool string, out []byte, add func(Row) bool) error {
-	var lines []ocli.Row
+	var lines []StateRow
 	if err := json.Unmarshal(out, &lines); err != nil {
 		lines = nil
 		sc := bufio.NewScanner(bytes.NewReader(out))
 		sc.Buffer(make([]byte, 1<<20), 16<<20)
 		for sc.Scan() {
-			var line ocli.Row
+			var line StateRow
 			if json.Unmarshal(sc.Bytes(), &line) == nil {
 				lines = append(lines, line)
 			}
@@ -455,11 +452,11 @@ func tableRows(tool string, out []byte, add func(Row) bool) error {
 // A noun with no application verb is the framework's (cli.Mount's rule:
 // it is not mounted as a command): it and its verbs and bindings go under
 // Framework, first tool wins. A host's mounted NAME-NOUN nouns are skipped.
-func catalogRows(tool string, doc *ocli.CatalogDoc, mounted map[string]bool, add func(Row) bool, has func(string) bool) {
+func catalogRows(tool string, doc *CatalogDoc, mounted map[string]bool, add func(Row) bool, has func(string) bool) {
 	own := map[string]bool{}
 	for _, n := range doc.Nouns {
 		for _, v := range n.Verbs {
-			if v.Kind == ochazuke.KindApplication {
+			if v.Kind == verbKindApplication {
 				own[n.Name] = true
 			}
 		}
@@ -545,7 +542,7 @@ func catalogRows(tool string, doc *ocli.CatalogDoc, mounted map[string]bool, add
 	}
 }
 
-func requestKey(q ochazuke.Request) string {
+func requestKey(q Request) string {
 	if q.Noun == "" {
 		return q.Verb
 	}
@@ -561,7 +558,7 @@ func storyRows(out []byte, skip func(id string) (string, error), add func(Row) b
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	for sc.Scan() {
-		var line ocli.Row
+		var line StateRow
 		if json.Unmarshal(sc.Bytes(), &line) != nil || (line.Noun != "story" && line.Noun != "edge") {
 			continue
 		}
@@ -608,10 +605,10 @@ func (t *Tool) storySkip(ctx context.Context, bin, id string) (string, error) {
 // sortedBindings are bindings in the order of their JSON: a catalog's rows
 // within a mode are not in a stable order, and a duplicate key's #N id
 // must not depend on it.
-func sortedBindings(in []ochazuke.Binding) []ochazuke.Binding {
+func sortedBindings(in []Binding) []Binding {
 	type keyed struct {
 		key string
-		b   ochazuke.Binding
+		b   Binding
 	}
 	ks := make([]keyed, len(in))
 	for i, b := range in {
@@ -619,7 +616,7 @@ func sortedBindings(in []ochazuke.Binding) []ochazuke.Binding {
 		ks[i] = keyed{string(j), b}
 	}
 	sort.SliceStable(ks, func(i, j int) bool { return ks[i].key < ks[j].key })
-	out := make([]ochazuke.Binding, len(in))
+	out := make([]Binding, len(in))
 	for i, k := range ks {
 		out[i] = k.b
 	}

@@ -12,7 +12,7 @@
 
 <p align="center"><img alt="o-inventory over a throwaway hub: a snapshot, a new build of an invented tool, the diff, the changelog entry it renders, the hub's commits and the verb table" src="assets/demo.gif" width="720"></p>
 
-o-inventory (`o inv` and `o inventory` under [oden](https://github.com/ofamtools/oden)'s `o`) reads every `o-*` tool on PATH (and `mtm`) through its `catalog`, nabe's registry, `o-proj list` and the hub links, and writes one JSON Lines snapshot per change to `$HOME/hub/inventory/<UTC stamp>.jsonl` (plus `latest.jsonl`). The changelog is rendered from those snapshots, never written by hand. It is an oden app with an [ochazuke](https://github.com/ofamtools/ochazuke) runtime behind `ochazuke/cli`, so every row kind is also a noun you can list and show.
+o-inventory (`o inv` and `o inventory` under [oden](https://github.com/ofamtools/oden)'s `o`) reads every `o-*` tool on PATH (and `mtm`) through its `catalog`, nabe's registry, `o-proj list` and the hub links, and writes one JSON Lines snapshot per change to `$HOME/hub/inventory/<UTC stamp>.jsonl` (plus `latest.jsonl`). The changelog is rendered from those snapshots, never written by hand. It is an oden app on [ochazuke](https://github.com/ofamtools/ochazuke)'s `ochazuke/cli` shell, so every row kind is also a noun you can list and show, and at a terminal a bare `o-inventory` opens the lists as tables.
 
 ## Install
 
@@ -43,7 +43,13 @@ o inv daily plist|install|uninstall|status|run   # the launchd job (below)
 o inv errors [--md P] [--jsonl P] ROOT [PATTERN...]  # a Go module's error sites (Markdown on stdout unless --md)
 o inv repos                             # o proj's manifest ($HOME/hub/repos.json) merged with ~/.config/o-inventory/repos.json
 o inv tool list | o inv verb show --target verb:o-ai/skill.list | o inv lists
-o inv story list | o inv edge list | o inv table list   # also lib, dep, noun, binding, page, host, project, change
+o inv story list | o inv edge list | o inv table list   # also lib, dep, noun, page, host, project, change, job
+o inv binding rows | o inv binding show ENTRY          # binding list is the key rows (below); rows works on every noun
+o inv tool list --format table                          # a list drawn as its columns
+o inv query --kind inventory.tool [TEXT]                # the extension protocol: catalog, query, capabilities --json
+o inv binding list | o inv binding check                # the TUI's key rows, and their check
+o inv inspect actions|bindings|modes | o inv config export | o inv --version | o inv --smoke
+o-inventory                                             # at a terminal: the lists as tables (below)
 ```
 
 The demo above, as text, with hub paths shown using `$HOME`. Two invented tools, `o-tea` and `o-miso`, are on PATH; a new build of `o-tea` drops `leaf.show` and adds `leaf.steep` with a key:
@@ -100,7 +106,9 @@ o-tea     leaf  steep  application
 ochazuke  app   quit   interaction
 ```
 
-Runtime nouns use shared ochazuke metadata and oden contextual help: `o inv tool`, `o inv tool --help`, and `o inv help tool` list the noun's verbs without running them; `o inv tool show --help` describes its arguments. Unknown verbs list the available children. `o inv lists` remains the shortcut for `o inv inventory state`.
+Row nouns use oden contextual help: `o inv tool`, `o inv tool --help`, and `o inv help tool` list the noun's verbs without running them; `o inv tool show --help` describes its arguments. Unknown verbs list the available children. `o inv lists` remains the shortcut for `o inv inventory lists`, and the main noun's verbs are words of their own (`o inv record` is `o inv inventory record`), except `inspect`, which is the shell's (`o inv errors ROOT` or `o inv inventory inspect ROOT`).
+
+**The TUI.** At a terminal, a bare `o-inventory` opens one tab per row noun and the daily job, each a table of the latest snapshot's rows. `tab` and `shift+tab` change tab, `j`/`k`, `gg`/`G` and `ctrl+d`/`ctrl+u` move, `/` filters (`esc` clears), `enter` shows the focused row's fields, `R` reads the snapshot again, `?` shows the keys active where you are (it moves and filters the same way) and `q` quits. Each noun keeps its keys from before (`v` show, `p` yank, `M` get, `m` list, `U` history; on daily `a` install, `b` plist, `c` uninstall, `D` run); `n`, `r`, `*`, `d d` and `d a` say a row is a system fact. Keys are rows in `bindings.json`; `~/.config/o-inventory/bindings.json` goes before them, `themes.json` themes the page, and `settings.json` holds `tui.open-at-terminal` (default true; false keeps the bare command printing the command list), `footer.hints`, `help.hints` (default true) and `matchMode` (`substring`, `fuzzy` or `regex`).
 
 ## Concepts
 
